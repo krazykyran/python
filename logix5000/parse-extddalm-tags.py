@@ -9,16 +9,19 @@ from xml.sax.saxutils import escape
 HEADERS = [
     "Tag Name",
     "Description",
+    "Alarm Message",
     "Alarm Severity",
     "On Delay (s)",
     "Off Delay (s)",
-    "Latch/Reset",
+    "Latched",
+    "Acknowledge",
 ]
 
 STYLE_DELAY = 2
 STYLE_SEVERITY_YELLOW = 3
 STYLE_SEVERITY_ORANGE = 4
 STYLE_SEVERITY_RED = 5
+STYLE_SEVERITY_PURPLE = 6
 
 
 def clean_cdata(element) -> str:
@@ -29,7 +32,7 @@ def clean_cdata(element) -> str:
 
 
 def alarm_message(condition) -> str:
-  """Return the alarm message text when a description is not set on the tag."""
+  """Return the custom alarm message text when one is configured."""
   if condition is None:
     return ""
   text = condition.find("./AlarmConfig/Messages/Message/Text")
@@ -37,10 +40,17 @@ def alarm_message(condition) -> str:
 
 
 def latch_status(condition) -> str:
-  """Return Latch when the alarm is configured to latch, otherwise Reset."""
+  """Return Latched when a reset is required to clear the alarm, otherwise blank."""
   if condition is None:
     return ""
-  return "Latch" if condition.get("Latched", "").lower() == "true" else "Reset"
+  return "Latched" if condition.get("Latched", "").lower() == "true" else ""
+
+
+def acknowledge_status(condition) -> str:
+  """Return Acknowledge when the alarm must be acknowledged, otherwise blank."""
+  if condition is None:
+    return ""
+  return "Acknowledge" if condition.get("AckRequired", "").lower() == "true" else ""
 
 
 def as_int(value: str):
@@ -63,11 +73,13 @@ def severity_style(value) -> int | None:
   """Return the fill style for an alarm severity, or None when unshaded."""
   if not isinstance(value, int):
     return None
-  if 250 <= value <= 499:
+  if 1 <= value <= 250:
+    return STYLE_SEVERITY_PURPLE
+  if 251 <= value <= 500:
     return STYLE_SEVERITY_YELLOW
-  if 500 <= value <= 750:
+  if 501 <= value <= 750:
     return STYLE_SEVERITY_ORANGE
-  if 751 <= value <= 999:
+  if 751 <= value <= 1000:
     return STYLE_SEVERITY_RED
   return None
 
@@ -91,14 +103,15 @@ def collect_rows(controller) -> list[list]:
       continue
 
     condition = tag.find("./AlarmConditions/AlarmCondition")
-    description = alarm_message(condition) or clean_cdata(tag.find("Description"))
     rows.append([
         f"{tag_name}.Alm",
-        description,
+        clean_cdata(tag.find("Description")),
+        alarm_message(condition),
         as_int(condition.get("Severity", "") if condition is not None else ""),
         delay_seconds(condition.get("OnDelay", "") if condition is not None else ""),
         delay_seconds(condition.get("OffDelay", "") if condition is not None else ""),
         latch_status(condition),
+        acknowledge_status(condition),
     ])
   return rows
 
@@ -136,16 +149,16 @@ def sheet_xml(rows: list[list]) -> str:
     cells = []
     for column_index, value in enumerate(row, start=1):
       style_id = None
-      if column_index == 3:
+      if column_index == 4:
         style_id = severity_style(value)
-      elif column_index in (4, 5) and isinstance(value, (int, float)):
+      elif column_index in (5, 6) and isinstance(value, (int, float)):
         style_id = STYLE_DELAY
       cells.append(cell_xml(row_index, column_index, value, style_id=style_id))
     sheet_rows.append(f'<row r="{row_index}">{"".join(cells)}</row>')
 
   last_row = max(len(rows) + 1, 1)
   last_column = column_letter(len(HEADERS))
-  widths = [42, 56, 16, 16, 16, 14]
+  widths = [42, 42, 72, 16, 16, 16, 12, 14]
   cols = "".join(
       f'<col min="{index}" max="{index}" width="{width}" customWidth="1"/>'
       for index, width in enumerate(widths, start=1)
@@ -201,22 +214,24 @@ def write_xlsx(output_path: Path, rows: list[list]) -> None:
     <font><sz val="11"/><name val="Calibri"/></font>
     <font><b/><sz val="11"/><name val="Calibri"/></font>
   </fonts>
-  <fills count="5">
+  <fills count="6">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/><bgColor rgb="FFFFF2CC"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FFFCE4D6"/><bgColor rgb="FFFCE4D6"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FFF8D0D0"/><bgColor rgb="FFF8D0D0"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFE6D9F2"/><bgColor rgb="FFE6D9F2"/></patternFill></fill>
   </fills>
   <borders count="1"><border/></borders>
   <cellStyleXfs count="1"><xf/></cellStyleXfs>
-  <cellXfs count="6">
+  <cellXfs count="7">
     <xf fontId="0" fillId="0" borderId="0"/>
     <xf fontId="1" fillId="0" borderId="0" applyFont="1"/>
     <xf fontId="0" fillId="0" borderId="0" numFmtId="164" applyNumberFormat="1"/>
     <xf fontId="0" fillId="2" borderId="0" applyFill="1"/>
     <xf fontId="0" fillId="3" borderId="0" applyFill="1"/>
     <xf fontId="0" fillId="4" borderId="0" applyFill="1"/>
+    <xf fontId="0" fillId="5" borderId="0" applyFill="1"/>
   </cellXfs>
 </styleSheet>
 """
@@ -291,7 +306,7 @@ def show_welcome() -> None:
   print("This script reads a Studio 5000 .L5X controller export and writes an Excel")
   print("workbook of controller tags whose names contain ExtddAlm.")
   print("Each row includes the tag name with the .Alm extension, description,")
-  print("alarm severity, on delay, off delay, and Latch/Reset status.")
+  print("alarm message, alarm severity, on delay, off delay, Latched, and Acknowledge.")
   print()
   print("The .L5X file must be in your Downloads folder. Subfolders are included:")
   print(f"  {downloads}")
