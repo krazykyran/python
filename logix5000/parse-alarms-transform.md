@@ -16,9 +16,16 @@ Current `_ExtddAlm_` counts: **405** alarms, **334** with a message, **71** blan
 - Skip a row when the tag has no description.
 - Default suggested message is: `<prefix> <description>`.
 - In suggested messages, expand `EM` to `Equipment Module`.
-- In suggested messages, expand `Cal Override` to `Calibration Override`.
+- Where Alarm Message contains `Cal Override`, replace it with `Calibration Override`.
+- Where Alarm Message contains `BW`, replace it with `Backwash`.
+- Where Alarm Message contains `LR`, replace it with `Low Rate`.
+- Where Alarm Message contains `HR`, replace it with `High Rate`.
+- Where Alarm Message contains `SP`, replace it with `Setpoint`.
 - In suggested messages, expand `Turb` to `Turbidity`.
 - In suggested messages, expand `TWS` to `Treated Water Storage`.
+- Where Alarm Message contains `CWS`, replace it with `Clear Water Storage`, except sodium hydroxide tags, which keep `CWS`.
+- Where Alarm Message contains `TWS`, replace it with `Treated Water Storage`.
+- Every `DRWTP_TLP_EM_0001` alarm message starts with `Treated Water Storage Outlet Sampling`.
 - In suggested messages, expand `SRP` to `Supernatant Sampling and Analysis`.
 - Where Alarm Message contains `EM Not In Program Mode`, replace it with `Equipment Module Not In Program Mode`.
 - Where Alarm Message contains `EM Not Running`, replace it with `Equipment Module Not Running`.
@@ -26,6 +33,11 @@ Current `_ExtddAlm_` counts: **405** alarms, **334** with a message, **71** blan
 - `DRWTP_FCO_EM_0001_ExtddAlm_01` message: `Coagulant Water Sampling and Analysis Disabled`.
 - Where Alarm Message contains `&amp;`, replace it with `&`.
 - Duplicated wording such as `Filter 2 Filter To Waste Time Exceeded` is acceptable.
+- `Filter x Filter x Stage 1 & 2 Flocculation Mixer Fault` is reworded to `Filter x Stage 1 & 2 Flocculation Mixer Fault`.
+- `Filter x Filter x Shutdown` is reworded to `Filter x Shutdown`.
+- `DRWTP_FIL_EM_000x_ExtddAlm_20` message: `Filter x Floated Turbidity Calibration Override`.
+- `DRWTP_FIL_EM_000x_ExtddAlm_22` message: `Filter x Filtered Water Turbidity Calibration Override`.
+- Where Alarm Message contains `Behanna`, replace it with `Behana`.
 
 ## Already implemented
 
@@ -168,7 +180,7 @@ Change `Apply` to `no` to skip a transform. Change `Prefix` if the wording shoul
 - Prefix: `Behana RW Sampling`
 - Blank alarms: 4
 - Example: `Behana RW Sampling Equipment Module Not In Program Mode`
-- Note: existing Behana supply messages use both `Behana` and `Behanna`. Descriptions on this equipment module use `Behana`.
+- Note: existing Behana supply messages that spell the site `Behanna` are corrected to `Behana`. Descriptions on this equipment module already use `Behana`.
 
 | Tag | In use | Description | Suggested message |
 |---|---|---|---|
@@ -182,18 +194,18 @@ Change `Apply` to `no` to skip a transform. Change `Prefix` if the wording shoul
 - Apply: yes
 - Tag match: `DRWTP_TLP_EM_0001`
 - Parent description: `TWS Outlet Sampling and Analysis Equipment Module`
-- Prefix: `Treated Water Storage Sampling`
+- Prefix: `Treated Water Storage Outlet Sampling`
 - Blank alarms: 4
-- Example: `Treated Water Storage Sampling QCP pH below Setpoint Alert`
-- Note: these four pH alarms are currently **not in use**. Existing messages on this module use `TWS Sampling System` and `TWS Outlet Sampling`.
+- Example: `Treated Water Storage Outlet Sampling QCP pH below Setpoint Alert`
+- Note: these four pH alarms are currently **not in use**. Every alarm on this module starts with `Treated Water Storage Outlet Sampling`.
 - Note: `DRWTP_TLP_EM_0001_ExtddAlm_06` has a truncated description: `QCP pH above Setpoint Critica`.
 
 | Tag | In use | Description | Suggested message |
 |---|---|---|---|
-| DRWTP_TLP_EM_0001_ExtddAlm_03 | No | QCP pH below Setpoint Alert | Treated Water Storage Sampling QCP pH below Setpoint Alert |
-| DRWTP_TLP_EM_0001_ExtddAlm_04 | No | QCP pH below Setpoint Critical | Treated Water Storage Sampling QCP pH below Setpoint Critical |
-| DRWTP_TLP_EM_0001_ExtddAlm_05 | No | QCP pH above Setpoint Alert | Treated Water Storage Sampling QCP pH above Setpoint Alert |
-| DRWTP_TLP_EM_0001_ExtddAlm_06 | No | QCP pH above Setpoint Critica | Treated Water Storage Sampling QCP pH above Setpoint Critica |
+| DRWTP_TLP_EM_0001_ExtddAlm_03 | No | QCP pH below Setpoint Alert | Treated Water Storage Outlet Sampling QCP pH below Setpoint Alert |
+| DRWTP_TLP_EM_0001_ExtddAlm_04 | No | QCP pH below Setpoint Critical | Treated Water Storage Outlet Sampling QCP pH below Setpoint Critical |
+| DRWTP_TLP_EM_0001_ExtddAlm_05 | No | QCP pH above Setpoint Alert | Treated Water Storage Outlet Sampling QCP pH above Setpoint Alert |
+| DRWTP_TLP_EM_0001_ExtddAlm_06 | No | QCP pH above Setpoint Critica | Treated Water Storage Outlet Sampling QCP pH above Setpoint Critica |
 
 ### Transform 10 — Mulgrave raw water sampling
 
@@ -329,15 +341,30 @@ Change `Apply` to `no` to skip a transform. Change `Prefix` if the wording shoul
 
 - Transforms 3 to 11 would fill 59 of the 71 blank alarms.
 - Transforms 3 to 18 would fill all 71 blank alarms.
-- Four of those 71 alarms are currently not in use: the TWS pH alarms in Transform 9.
+- Four of those 71 alarms are currently not in use: the Treated Water Storage pH alarms in Transform 9.
+
+## Amendment — CWS and TWS
+
+Found in the 22 Dec 2026 L5X export. Sodium hydroxide alarm messages keep `CWS`.
+
+| Tag | Current alarm message | Updated alarm message |
+|---|---|---|
+| DRWTP_TLP_EM_0001_ExtddAlm_00 | TWS Outlet Sampling Equipment Module Not In Program Mode | Treated Water Storage Outlet Sampling Equipment Module Not In Program Mode |
+| DRWTP_TLP_EM_0001_ExtddAlm_01 | TWS Sampling System Disabled | Treated Water Storage Outlet Sampling System Disabled |
+| DRWTP_TLP_EM_0001_ExtddAlm_02 | TWS Sampling System Chlorine Analyser Calibration Override | Treated Water Storage Outlet Sampling System Chlorine Analyser Calibration Override |
+| DRWTP_TLP_EM_0002_ExtddAlm_00 | CWS Inlet Sampling Equipment Module Not In Program Mode | Clear Water Storage Inlet Sampling Equipment Module Not In Program Mode |
+| DRWTP_TLP_EM_0002_ExtddAlm_01 | CWS Inlet Sampling Disabled | Clear Water Storage Inlet Sampling Disabled |
+| DRWTP_TLP_EM_0002_ExtddAlm_02 | CWS Inlet Sampling Chlorine Analyser Calibration Override | Clear Water Storage Inlet Sampling Chlorine Analyser Calibration Override |
+| DRWTP_TLP_EM_0002_ExtddAlm_03 | CWS Inlet Sampling pH Analyser Calibration Override | Clear Water Storage Inlet Sampling pH Analyser Calibration Override |
+| DRWTP_TLP_EM_0002_ExtddAlm_04 | CWS Inlet Sampling Turbidity Analyser Calibration Override | Clear Water Storage Inlet Sampling Turbidity Analyser Calibration Override |
 
 ## Existing style examples
 
 These already-filled messages show the wording used elsewhere in the project:
 
 - `Clear Water Storage EM Not In Program Mode`
-- `TWS Outlet Sampling EM Not In Program Mode`
-- `TWS Sampling System Disabled`
+- `Treated Water Storage Outlet Sampling Equipment Module Not In Program Mode`
+- `Treated Water Storage Outlet Sampling System Disabled`
 - `Sodium Hydroxide Unloading Equipment Module Not In Program Mode`
 - `Mulgrave Dosed Water Sampling Disabled`
 - `Coagulant Dosing EM Not In Program Mode`

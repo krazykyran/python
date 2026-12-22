@@ -30,6 +30,13 @@ ALARM_BLOCK = re.compile(r"^[ \t]*<Alarm\b.*?</Alarm>", re.MULTILINE | re.DOTALL
 ALARM_FILE_SUFFIX = "_alarms.xml"
 IMPORT_FILE_SUFFIX = "_alarms_import.xml"
 FILTER_TAG = re.compile(r"DRWTP_FIL_EM_000([1-6])_", re.IGNORECASE)
+FILTER_TURBIDITY_TAG = re.compile(
+    r"DRWTP_FIL_EM_000([1-6])_ExtddAlm_(20|22)(?:$|\.)",
+    re.IGNORECASE,
+)
+FILTER_REPEAT = re.compile(
+    r"Filter ([1-6]) Filter \1 (Stage 1 & 2 Flocculation Mixer Fault|Shutdown)"
+)
 POLYMER_TAG = re.compile(r"DRWTP_GCP_EM_000([1-6])_", re.IGNORECASE)
 MESSAGE_CDATA = re.compile(r"(<Message><!\[CDATA\[)(.*?)(\]\]></Message>)", re.DOTALL)
 MESSAGE_CORRECTIONS = {
@@ -87,10 +94,10 @@ REVIEWED_MESSAGES = {
     "DRWTP_RWB_EM_0001_ExtddAlm_01": "Behana RW Sampling Disabled",
     "DRWTP_RWB_EM_0001_ExtddAlm_02": "Behana RW Sampling Turbidity Calibration Override",
     "DRWTP_RWB_EM_0001_ExtddAlm_03": "Behana RW Sampling UVT Calibration Override",
-    "DRWTP_TLP_EM_0001_ExtddAlm_03": "Treated Water Storage Sampling QCP pH below Setpoint Alert",
-    "DRWTP_TLP_EM_0001_ExtddAlm_04": "Treated Water Storage Sampling QCP pH below Setpoint Critical",
-    "DRWTP_TLP_EM_0001_ExtddAlm_05": "Treated Water Storage Sampling QCP pH above Setpoint Alert",
-    "DRWTP_TLP_EM_0001_ExtddAlm_06": "Treated Water Storage Sampling QCP pH above Setpoint Critica",
+    "DRWTP_TLP_EM_0001_ExtddAlm_03": "Treated Water Storage Outlet Sampling QCP pH below Setpoint Alert",
+    "DRWTP_TLP_EM_0001_ExtddAlm_04": "Treated Water Storage Outlet Sampling QCP pH below Setpoint Critical",
+    "DRWTP_TLP_EM_0001_ExtddAlm_05": "Treated Water Storage Outlet Sampling QCP pH above Setpoint Alert",
+    "DRWTP_TLP_EM_0001_ExtddAlm_06": "Treated Water Storage Outlet Sampling QCP pH above Setpoint Critica",
     "DRWTP_RWM_EM_0001_ExtddAlm_00": "Mulgrave RW Sampling Equipment Module Not In Program Mode",
     "DRWTP_RWM_EM_0001_ExtddAlm_01": "Mulgrave RW Sampling Disabled",
     "DRWTP_RWM_EM_0001_ExtddAlm_02": "Mulgrave RW Sampling Turbidity Calibration Override",
@@ -239,6 +246,19 @@ def expand_remaining_em_message(message: str) -> str:
   return message.replace("EM Disabled", "Equipment Module Disabled")
 
 
+def expand_storage_message(message: str, tag_name: str = "") -> str:
+  """Expand CWS and TWS abbreviations in alarm messages."""
+  tag_key = tag_name.upper()
+  if "DRWTP_GCS_" not in tag_key:
+    message = re.sub(r"\bCWS\b", "Clear Water Storage", message)
+  message = re.sub(r"\bTWS\b", "Treated Water Storage", message)
+  outlet_prefix = "Treated Water Storage Outlet Sampling"
+  sampling_prefix = "Treated Water Storage Sampling"
+  if "DRWTP_TLP_EM_0001" in tag_key and message.startswith(sampling_prefix) and not message.startswith(outlet_prefix):
+    message = outlet_prefix + message[len(sampling_prefix):]
+  return message
+
+
 def decode_ampersand_message(message: str) -> str:
   """Replace encoded ampersands in alarm messages with &."""
   while "&amp;" in message:
@@ -246,13 +266,55 @@ def decode_ampersand_message(message: str) -> str:
   return message
 
 
-def normalize_alarm_message(message: str) -> str:
+def expand_calibration_message(message: str) -> str:
+  """Expand Cal Override in existing alarm messages."""
+  return message.replace("Cal Override", "Calibration Override")
+
+
+def correct_behana_spelling(message: str) -> str:
+  """Correct the Behanna spelling to Behana."""
+  return message.replace("Behanna", "Behana")
+
+
+def expand_rate_message(message: str) -> str:
+  """Expand BW, LR, HR, and SP abbreviations in alarm messages."""
+  message = re.sub(r"\bBW\b", "Backwash", message)
+  message = re.sub(r"\bLR\b", "Low Rate", message)
+  message = re.sub(r"\bHR\b", "High Rate", message)
+  return re.sub(r"\bSP\b", "Setpoint", message)
+
+
+def collapse_filter_repeat(message: str) -> str:
+  """Remove the repeated Filter x prefix from two specific alarm messages."""
+  return FILTER_REPEAT.sub(r"Filter \1 \2", message)
+
+
+def normalize_alarm_message(message: str, tag_name: str = "") -> str:
   """Apply shared alarm-message amendments."""
-  return expand_remaining_em_message(
-      expand_not_running_message(
-          expand_program_mode_message(decode_ampersand_message(message))
+  message = expand_rate_message(
+      expand_calibration_message(
+          correct_behana_spelling(collapse_filter_repeat(decode_ampersand_message(message)))
       )
   )
+  return expand_storage_message(
+      expand_remaining_em_message(
+          expand_not_running_message(
+              expand_program_mode_message(message)
+          )
+      ),
+      tag_name,
+  )
+
+
+def filter_turbidity_message(tag_name: str) -> str:
+  """Return the standard floated or filtered turbidity calibration message."""
+  match = FILTER_TURBIDITY_TAG.search(tag_name)
+  if match is None:
+    return ""
+  number, alarm = match.group(1), match.group(2)
+  if alarm == "20":
+    return f"Filter {number} Floated Turbidity Calibration Override"
+  return f"Filter {number} Filtered Water Turbidity Calibration Override"
 
 
 def proposed_alarm_message(tag_name: str, description: str, current_message: str) -> str:
@@ -261,8 +323,12 @@ def proposed_alarm_message(tag_name: str, description: str, current_message: str
   if correction is not None:
     return "" if current_message == correction else correction
 
+  turbidity = filter_turbidity_message(tag_name)
+  if turbidity:
+    return "" if current_message == turbidity else turbidity
+
   if current_message:
-    updated = normalize_alarm_message(current_message)
+    updated = normalize_alarm_message(current_message, tag_name)
     return "" if updated == current_message else updated
 
   if not description:
@@ -270,15 +336,15 @@ def proposed_alarm_message(tag_name: str, description: str, current_message: str
 
   reviewed = reviewed_alarm_message(tag_name)
   if reviewed:
-    return normalize_alarm_message(reviewed)
+    return normalize_alarm_message(reviewed, tag_name)
 
   match = FILTER_TAG.search(tag_name)
   if match is not None:
-    return normalize_alarm_message(f"Filter {match.group(1)} {description}")
+    return normalize_alarm_message(f"Filter {match.group(1)} {description}", tag_name)
 
   match = POLYMER_TAG.search(tag_name)
   if match is not None:
-    return normalize_alarm_message(f"Filter {match.group(1)} Polymer {description}")
+    return normalize_alarm_message(f"Filter {match.group(1)} Polymer {description}", tag_name)
   return ""
 
 
@@ -605,6 +671,17 @@ def show_welcome() -> None:
   print("WTP Main Plant Abnormal Shutdown omits Equipment Module.")
   print("Coagulant Water Sampling and Analysis Disabled is used for")
   print("DRWTP_FCO_EM_0001_ExtddAlm_01.")
+  print("Alarm messages that contain CWS are expanded to Clear Water Storage.")
+  print("Sodium hydroxide alarm messages keep CWS.")
+  print("DRWTP_TLP_EM_0001 alarm messages start with Treated Water Storage Outlet Sampling.")
+  print("Filter x Filter x Stage 1 & 2 Flocculation Mixer Fault is reworded to")
+  print("Filter x Stage 1 & 2 Flocculation Mixer Fault.")
+  print("Filter x Filter x Shutdown is reworded to Filter x Shutdown.")
+  print("Alarm messages that contain Cal Override are expanded to Calibration Override.")
+  print("Behanna is corrected to Behana.")
+  print("BW, LR, HR, and SP are expanded to Backwash, Low Rate, High Rate, and Setpoint.")
+  print("Filter x ExtddAlm_20 is Filter x Floated Turbidity Calibration Override.")
+  print("Filter x ExtddAlm_22 is Filter x Filtered Water Turbidity Calibration Override.")
   print("Alarm messages that contain &amp; are corrected to use &.")
   print("Descriptions are read from a Studio 5000 .L5X export.")
   print("It also writes an import XML file named <projectname>_Alarms_Import.xml.")
